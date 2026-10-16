@@ -1,0 +1,95 @@
+# SIEM – Docker Compose (MongoDB + collector API + zálohy + Portainer)
+# Spuštění: docker compose up -d --build
+name: siem
+
+services:
+  # ───────────────────────── MongoDB ─────────────────────────
+  mongo:
+    image: mongo:8.0
+    container_name: mongo_siemdb
+    restart: unless-stopped
+    # --auth = vždy vyžadovat přihlášení; --bind_ip_all je uvnitř kontejneru,
+    # na jaké IP hostitele se port publikuje, řídí MONGO_BIND_IP níže.
+    command: ["mongod", "--auth", "--bind_ip_all", "--wiredTigerCacheSizeGB", "${MONGO_CACHE_GB:-1}"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?Chybí MONGO_ROOT_USER v .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Chybí MONGO_ROOT_PASSWORD v .env}
+      MONGO_INITDB_DATABASE: ${MONGO_DB:-mongo_siemdb}
+      MONGO_DB: ${MONGO_DB:-mongo_siemdb}
+      MONGO_APP_USER: ${MONGO_APP_USER:?Chybí MONGO_APP_USER v .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Chybí MONGO_APP_PASSWORD v .env}
+      MONGO_READER_USER: ${MONGO_READER_USER:?Chybí MONGO_READER_USER v .env}
+      MONGO_READER_PASSWORD: ${MONGO_READER_PASSWORD:?Chybí MONGO_READER_PASSWORD v .env}
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+      - ./mongo/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${MONGO_BIND_IP:-127.0.0.1}:${MONGO_PORT:-27017}:27017"
+    healthcheck:
+      # Přihlašuje se uživatelem "reader", který se vytváří v init skriptu jako POSLEDNÍ,
+      # takže healthy = inicializace (kolekce, indexy, uživatelé) je hotová.
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet
+          -u "$$MONGO_READER_USER"
+          -p "$$MONGO_READER_PASSWORD"
+          --authenticationDatabase "$$MONGO_DB"
+          "$$MONGO_DB"
+          --eval "quit(db.runCommand({ping:1}).ok ? 0 : 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # ───────────────────────── Collector API (FastAPI) ─────────────────────────
+  collector:
+    build: ./collector
+    container_name: siem_collector
+    restart: unless-stopped
+    environment:
+      MONGO_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DB:-mongo_siemdb}?authSource=${MONGO_DB:-mongo_siemdb}
+      MONGO_DB: ${MONGO_DB:-mongo_siemdb}
+      SENSOR_TOKEN: ${SENSOR_TOKEN:?Chybí SENSOR_TOKEN v .env}
+      API_READ_TOKEN: ${API_READ_TOKEN:?Chybí API_READ_TOKEN v .env}
+      MAX_BATCH_EVENTS: ${MAX_BATCH_EVENTS:-1000}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-5000000}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "${API_BIND_IP:-0.0.0.0}:${API_PORT:-8000}:8000"
+
+  # ───────────────────────── Automatické zálohy ─────────────────────────
+  backup:
+    build: ./backup
+    container_name: siem_backup
+    restart: unless-stopped
+    environment:
+      # záloha běží pod read-only uživatelem
+      MONGO_URI: mongodb://${MONGO_READER_USER}:${MONGO_READER_PASSWORD}@mongo:27017/${MONGO_DB:-mongo_siemdb}?authSource=${MONGO_DB:-mongo_siemdb}
+      MONGO_DB: ${MONGO_DB:-mongo_siemdb}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  # ───────────────────────── Vizualizace / správa Dockeru ─────────────────────────
+  portainer:
+    image: portainer/portainer-ce:lts
+    container_name: siem_portainer
+    restart: unless-stopped
+    ports:
+      - "${PORTAINER_BIND_IP:-127.0.0.1}:${PORTAINER_PORT:-9443}:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+
+volumes:
+  mongo_data:
+  mongo_config:
+  portainer_data:

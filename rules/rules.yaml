@@ -1,0 +1,63 @@
+# Detekcni pravidla pro SIEM. Pridej/uprav blok a restartuj detector:
+#   docker compose restart detector
+#
+# Spolecne klice kazdeho pravidla:
+#   id            - jedinecny kratky identifikator (pouziva se v alert_key)
+#   description   - lidsky popis, zobrazi se jako nazev alertu
+#   type          - new_value | threshold | rate  (viz detector/README.md)
+#   collection    - mongo kolekce, na ktere se pravidlo vyhodnocuje (events / devices)
+#   match         - filtr dokumentu (presna shoda poli), volitelne
+#   time_field    - pole s casem (vychozi "timestamp"; u `devices` pouzij "last_seen")
+#   severity      - low | medium | high
+#   enabled       - true/false (false = pravidlo se preskoci)
+
+rules:
+  - id: new_wifi_ssid
+    description: "Nová Wi-Fi síť v dosahu, kterou ESP32 ještě neviděl (možný rogue AP)"
+    type: new_value
+    collection: events
+    match: {event_type: wifi_observation}
+    field: ssid
+    severity: high
+    enabled: true
+
+  - id: open_wifi_network
+    description: "V dosahu je otevřená (nezabezpečená) Wi-Fi síť"
+    type: new_value
+    collection: events
+    match: {event_type: wifi_observation, auth: "OPEN"}
+    field: bssid
+    severity: medium
+    enabled: true
+
+  - id: new_router_device
+    description: "Nová MAC adresa na routeru, kterou jsme ještě neviděli"
+    type: new_value
+    collection: events
+    match: {event_type: router_device_observation}
+    field: mac
+    severity: medium
+    enabled: true
+
+  - id: router_client_flapping
+    description: "Zařízení na routeru se v krátkém čase vícekrát (znovu)připojilo (nestabilní / podezřelé)"
+    type: rate
+    collection: events
+    match: {event_type: router_device_observation}
+    group_by: mac
+    window_minutes: 15
+    threshold: 5
+    severity: medium
+    enabled: true
+
+  - id: strong_ble_signal
+    description: "BLE zařízení s velmi silným signálem - pravděpodobně fyzicky blízko"
+    type: threshold
+    collection: devices
+    match: {connection: "ble"}
+    field: rssi
+    operator: ">="
+    value: -50
+    time_field: last_seen
+    severity: low
+    enabled: true

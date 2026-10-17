@@ -113,6 +113,8 @@ services:
       MB_DB_PASS: ${METABASE_DB_PASSWORD}
       # šifruje uložená hesla připojených databází (vygeneruj: openssl rand -base64 32)
       MB_ENCRYPTION_SECRET_KEY: ${METABASE_ENCRYPTION_KEY:?Chybí METABASE_ENCRYPTION_KEY v .env}
+      # podepisuje session klíče (min. 16 znaků; vygeneruj: openssl rand -hex 32)
+      MB_SESSION_SECRET_KEY: ${METABASE_SESSION_SECRET:?Chybí METABASE_SESSION_SECRET v .env}
       JAVA_TIMEZONE: ${TZ:-Europe/Prague}
       JAVA_OPTS: ${METABASE_JAVA_OPTS:--Xmx1g}
     depends_on:
@@ -147,6 +149,40 @@ services:
         condition: service_healthy
     ports:
       - "${ME_BIND_IP:-127.0.0.1}:${ME_PORT:-8081}:8081"
+
+  # ───────────────────────── Zálohy Metabase (PostgreSQL) ─────────────────────────
+  # Dashboardy a nastavení Metabase jsou v Postgresu, ne v MongoDB, takže je nezálohuje služba "backup".
+  # Zálohy (pg_dump, formát custom = už komprimovaný) jdou do ./backups-metabase na hostiteli.
+  # První záloha se vytvoří hned po startu, další podle BACKUP_INTERVAL_HOURS.
+  metabase_db_backup:
+    image: postgres:16-alpine
+    container_name: siem_metabase_db_backup
+    restart: unless-stopped
+    environment:
+      PGHOST: metabase_db
+      PGUSER: ${METABASE_DB_USER:-metabase}
+      PGPASSWORD: ${METABASE_DB_PASSWORD}
+      PGDATABASE: ${METABASE_DB_NAME:-metabase}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./backups-metabase:/backups
+    depends_on:
+      metabase_db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f="/backups/metabase_$$(date +%Y%m%d_%H%M%S).dump"
+          if pg_dump -Fc --no-owner -f "$$f.tmp"; then
+            mv "$$f.tmp" "$$f" && echo "OK: $$f"
+          else
+            rm -f "$$f.tmp"; echo "CHYBA: záloha selhala"
+          fi
+          find /backups -name 'metabase_*.dump' -mtime +$${BACKUP_RETENTION_DAYS} -delete
+          sleep $$(( $${BACKUP_INTERVAL_HOURS} * 3600 ))
+        done
 
   # ───────────────────────── Vizualizace / správa Dockeru ─────────────────────────
   portainer:

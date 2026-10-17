@@ -38,6 +38,33 @@ class BatchResult(BaseModel):
     duplicates: int
 
 
+class DeviceObservation(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    mac: str = Field(min_length=11, max_length=17)
+    name: str | None = None
+    rssi: int | None = None
+    connection: str = Field(default="ble", max_length=32)
+
+    @model_validator(mode="after")
+    def _keys(self):
+        _reject_bad_keys(self)
+        return self
+
+
+class DeviceBatch(BaseModel):
+    sensor_id: str = Field(min_length=1, max_length=64)
+    batch_id: str = Field(min_length=1, max_length=128)
+    devices: list[DeviceObservation] = Field(min_length=1, max_length=config.MAX_BATCH_EVENTS)
+
+
+class DeviceBatchResult(BaseModel):
+    batch_id: str
+    received: int
+    new_devices: int
+    updated: int
+
+
 class ScanIn(BaseModel):
     model_config = ConfigDict(extra="allow")
 

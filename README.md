@@ -1,6 +1,25 @@
 # SIEM
 
-Domácí SIEM: **MongoDB** (`mongo_siemdb`) + **collector API** (FastAPI, bulk příjem dat) + **automatické zálohy** + **Portainer** (vizualizace Dockeru). Zdroje dat: ESP32 senzor, síťový scanner, router.
+Domácí, plně kontejnerizovaný systém pro sběr, uložení a vizualizaci bezpečnostních událostí.
+**Zdroje dat** (ESP32 senzor, síťový scanner, router) → **Collector API** (FastAPI) → **MongoDB** → **Metabase** dashboardy,
+vše s automatickými zálohami a oddělenými oprávněními.
+
+Architekturu jsem navrhl sám, implementaci jsem dělal s pomocí AI (vibe-coding). Cílem bylo prakticky si vyzkoušet
+kontejnerizaci a návrh s ohledem na bezpečnost, ne vytvořit produkční SIEM (viz [Známá omezení](#známá-omezení)).
+
+![Architektura](docs/siem-architecture.png)
+
+## Komponenty
+
+| Služba | Úloha |
+|---|---|
+| `mongo` (MongoDB 8) | Úložiště událostí. Vynucené přihlášení, init skript vytváří kolekce, indexy a uživatele |
+| `collector` (FastAPI) | Bulk příjem dat ze senzorů, autentizace tokeny, limity velikosti dávky i těla požadavku |
+| `metabase` + `metabase_db` (PostgreSQL 16) | Dashboardy a analytika nad daty v MongoDB. Metabase si vlastní data drží v Postgresu |
+| `mongo-express` | Webový prohlížeč dat (read-only účet, basic auth) |
+| `backup` | `mongodump` v intervalu s rotací starých záloh |
+| `metabase_db_backup` | Pravidelný `pg_dump` databáze Metabase (dashboardy, uživatelé, nastavení) |
+| `portainer` | Vizualizace a správa Dockeru |
 
 ## Rychlý start
 
@@ -11,7 +30,11 @@ docker compose ps                   # mongo musí být "healthy"
 ./scripts/smoke-test.sh             # health, bulk zápis, duplicity, 401 bez tokenu
 ```
 
-Skripty v `scripts/` jsou bash – na Windows spouštěj z Git Bash nebo WSL.
+Skripty v `scripts/` jsou bash. Na Windows je spouštěj z Git Bash nebo WSL.
+Ručně: `cp .env.example .env` (Windows: `copy .env.example .env`) a vyplň všechny hodnoty.
+Tajemství generuj příkazy `openssl rand -base64 32` nebo `openssl rand -hex 32`.
+
+První start Metabase trvá 1 až 3 minuty. Admin účet v ní vytvoř hned po spuštění, dokud ho nikdo jiný nevytvoří před tebou.
 
 ## Porty
 
@@ -19,9 +42,15 @@ Skripty v `scripts/` jsou bash – na Windows spouštěj z Git Bash nebo WSL.
 |---|---|---|---|---|
 | MongoDB | 27017 | jen tento PC (`127.0.0.1`) | `MONGO_BIND_IP` | uživatel + heslo |
 | Collector API | 8000 | celá LAN (`0.0.0.0`) | `API_BIND_IP` | Bearer token |
+| Metabase | 3000 | jen tento PC (`127.0.0.1`) | `METABASE_BIND_IP`, `METABASE_PORT` | účet vytvořený při prvním přihlášení |
+| mongo-express | 8081 | jen tento PC (`127.0.0.1`) | `ME_BIND_IP`, `ME_PORT` | basic auth (`ME_USER` / `ME_PASSWORD`) |
 | Portainer (HTTPS) | 9443 | jen tento PC (`127.0.0.1`) | `PORTAINER_BIND_IP` | účet vytvořený při prvním přihlášení |
 
+PostgreSQL Metabase se na hostitele nepublikuje, je dostupný jen uvnitř Docker sítě.
+
 - Swagger UI collectoru: `http://localhost:8000/docs`
+- Metabase: `http://localhost:3000`
+- mongo-express: `http://localhost:8081`
 - Portainer: `https://localhost:9443` (účet admin vytvoř **do 5 minut** po prvním startu, jinak se musí kontejner restartovat)
 
 ## Přístup z jiných zařízení
@@ -30,10 +59,12 @@ Skripty v `scripts/` jsou bash – na Windows spouštěj z Git Bash nebo WSL.
 2. `docker compose up -d`
 3. Povol port ve firewallu jen pro domácí podsíť, např. Windows:
    `New-NetFirewallRule -DisplayName "SIEM API" -Direction Inbound -Protocol TCP -LocalPort 8000 -RemoteAddress 192.0.2.0/24 -Action Allow`
-   Na Linuxu **ufw publikované porty Dockeru nefiltruje** – bindni port na konkrétní LAN IP nebo použij řetěz `DOCKER-USER`.
+   Na Linuxu **ufw publikované porty Dockeru nefiltruje**. Bindni port na konkrétní LAN IP nebo použij řetěz `DOCKER-USER`.
 4. Compass z jiného PC: `mongodb://siem_reader:HESLO@192.0.2.50:27017/mongo_siemdb?authSource=mongo_siemdb`
 
-Pozor: spojení zatím **není šifrované (bez TLS)** – vhodné jen pro důvěryhodnou LAN. Mimo domov nikdy nevystavuj port 27017 do internetu; použij VPN (WireGuard/Tailscale) nebo SSH tunel.
+Pozor: spojení zatím **není šifrované (bez TLS)**, vhodné jen pro důvěryhodnou LAN. Mimo domov nikdy nevystavuj port 27017 do internetu.
+Použij VPN (WireGuard/Tailscale) nebo SSH tunel. Metabase a mongo-express nech na `127.0.0.1` a přistupuj k nim přes SSH tunel:
+`ssh -L 3000:localhost:3000 -L 8081:localhost:8081 uzivatel@server`.
 
 ## Účty a tokeny
 
@@ -41,9 +72,18 @@ Pozor: spojení zatím **není šifrované (bez TLS)** – vhodné jen pro dův�
 |---|---|---|
 | `siem_root` | správce | jen správa a obnova záloh |
 | `siem_app` | readWrite na `mongo_siemdb` | collector, bulk-import |
-| `siem_reader` | read na `mongo_siemdb` | Compass, zálohy |
+| `siem_reader` | read na `mongo_siemdb` | Compass, zálohy, Metabase, mongo-express |
 | `SENSOR_TOKEN` | jen zápis dat | ESP32 |
 | `API_READ_TOKEN` | jen čtení | dashboard / skripty |
+
+Další tajemství v `.env`:
+
+| Proměnná | K čemu |
+|---|---|
+| `METABASE_DB_PASSWORD` | heslo k PostgreSQL, ve kterém Metabase drží svá data |
+| `METABASE_ENCRYPTION_KEY` | šifruje hesla k připojeným databázím uložená v Metabase. **Po nasazení neměnit a zálohovat** |
+| `METABASE_SESSION_SECRET` | podepisuje session klíče Metabase |
+| `ME_USER`, `ME_PASSWORD`, `ME_SECRET` | přihlášení do mongo-express a podpis jeho cookies |
 
 ## Bulk příjem dat
 
@@ -56,17 +96,71 @@ curl -X POST http://localhost:8000/api/v1/events/batch \
 ```
 
 - Až `MAX_BATCH_EVENTS` (1000) událostí na dávku, tělo max. `MAX_BODY_BYTES` (5 MB).
-- Zápis je idempotentní (upsert podle unikátního `event_id`) – opakovaná dávka nevytvoří duplicity, odpověď říká `inserted` / `duplicates`.
+- Zápis je idempotentní (upsert podle unikátního `event_id`). Opakovaná dávka nevytvoří duplicity, odpověď říká `inserted` / `duplicates`.
 - Velké jednorázové importy ze souborů: `./scripts/bulk-import.sh events data.ndjson`.
 
 Další endpointy: `POST /api/v1/scans`, `GET /api/v1/summary`, `GET /api/v1/events`, `GET /api/v1/alerts`, `GET /health`.
 
+## Dashboardy v Metabase
+
+Metabase se k MongoDB připojuje jako zdroj dat jen pro čtení.
+*Admin settings → Databases → Add database → MongoDB* a vyplň:
+
+| Pole | Hodnota |
+|---|---|
+| Host | `mongo` (název služby v Docker síti, ne `localhost`) |
+| Port | `27017` |
+| Database name | hodnota `MONGO_DB` (výchozí `mongo_siemdb`) |
+| Username / Password | účet `siem_reader` |
+| Authentication database | `mongo_siemdb` |
+
+Složitější dotazy píšeš jako *Native query* (agregační pipeline v JSON). Pokud jsou kolekce prázdné, spusť po příchodu dat
+*Sync database schema now* a *Re-scan field values now*.
+
 ## Zálohy
 
-- Služba `backup` dělá `mongodump` každých `BACKUP_INTERVAL_HOURS` (24 h) do `./backups/` a maže zálohy starší než `BACKUP_RETENTION_DAYS` (14 dní).
-- Hned teď: `./scripts/backup-now.sh`
-- Obnova: `./scripts/restore.sh backups/mongo_siemdb_<čas>.archive.gz` (přepíše data!)
-- `./backups` je mimo git. Pro skutečnou ochranu je kopíruj i na jiný disk/NAS.
+- **MongoDB**: služba `backup` dělá `mongodump` každých `BACKUP_INTERVAL_HOURS` (24 h) do `./backups/` a maže zálohy starší než `BACKUP_RETENTION_DAYS` (14 dní).
+  - Hned teď: `./scripts/backup-now.sh`
+  - Obnova: `./scripts/restore.sh backups/mongo_siemdb_<čas>.archive.gz` (přepíše data!)
+- **Metabase (PostgreSQL)**: služba `metabase_db_backup` dělá `pg_dump` ve formátu `custom` do `./backups-metabase/` se stejným intervalem a retencí. První záloha vznikne hned po startu.
+  Obnova:
+  ```bash
+  docker compose stop metabase
+  docker compose cp backups-metabase/metabase_<čas>.dump metabase_db:/tmp/restore.dump
+  docker compose exec metabase_db pg_restore -U metabase -d metabase --clean --if-exists --no-owner /tmp/restore.dump
+  docker compose start metabase
+  ```
+- `./backups` a `./backups-metabase` jsou mimo git. Pro skutečnou ochranu je kopíruj i na jiný disk/NAS.
+- Zálohu Metabase přečteš jen s původním `METABASE_ENCRYPTION_KEY`. Ulož si `.env` bezpečně.
+
+## Bezpečnostní návrh
+
+- **Nejmenší oprávnění**: collector zapisuje účtem `siem_app`, Metabase, mongo-express a zálohy čtou účtem `siem_reader` (jen čtení). Samostatné tokeny pro zápis a čtení API
+- **Autentizace všude**: MongoDB `--auth`, tokeny pro API, přihlášení do webových rozhraní
+- **Limity požadavků** na collectoru (velikost dávky i těla)
+- **Malá útočná plocha**: MongoDB, Metabase, mongo-express i Portainer jsou ve výchozím stavu jen na `127.0.0.1`
+- **Tajemství** jsou v `.env` (mimo git), Metabase šifruje uložená hesla k připojeným databázím
+- **Idempotentní příjem** událostí chrání před duplicitami při opakovaném odeslání dávky
+- **Healthchecky a pořadí startu**: služby startují až po zdravých závislostech
+
+## Známá omezení
+
+Uvádím je záměrně:
+
+- **Bez TLS** na collector API, které navíc ve výchozím stavu poslouchá na všech rozhraních (`API_BIND_IP=0.0.0.0`)
+- **Společný token pro všechny senzory** místo tokenu na každý senzor
+- **Portainer** má přístup k `docker.sock`, což je při kompromitaci efektivně root na hostiteli. Proto je jen na `127.0.0.1`
+- **Zálohy** jsou na stejném stroji. Kopíruj je i mimo něj
+- **Pokročilá detekční pravidla a notifikace** (Telegram/e-mail) zatím chybí
+- Obrazy `latest` (Metabase, mongo-express) je před ostrým provozem vhodné připnout na konkrétní verzi
+
+## Plány dalšího rozvoje
+
+1. Detekční pravidla (brute force, výpadek senzoru, hodnoty mimo rozsah) s upozorněním přes Telegram nebo e-mail
+2. TLS přes reverse proxy, tokeny pro každý senzor, rate limiting
+3. **AI analytik**: agent, který vyhodnocuje alerty a logy, s možností zvolit libovolný model (včetně lokálního)
+4. Normalizace událostí, indexy a retence (TTL)
+5. CI (lint, testy, skenování obrazů)
 
 ## Struktura repozitáře
 
@@ -80,14 +174,18 @@ siem/
 ├── scripts/                # gen-secrets, smoke-test, backup-now, restore, bulk-import
 ├── esp32-firmware/         # (připraveno) firmware senzoru
 ├── scanner/                # (připraveno) Nmap skener sítě
-├── docs/                   # dokumentace a návrh
+├── docs/                   # dokumentace, návrh a diagram architektury
 └── backups/                # zálohy (mimo git)
 ```
 
 ## Údržba a řešení problémů
 
-- Init skripty běží **jen při prázdném svazku**. Změna hesel v `.env` stávající uživatele nezmění. Úplný reset (SMAŽE DATA): `docker compose down -v`.
+- Init skripty MongoDB běží **jen při prázdném svazku**. Změna hesel v `.env` stávající uživatele nezmění. Úplný reset (SMAŽE DATA): `docker compose down -v`.
+- **PostgreSQL Metabase** si heslo pamatuje ve svém svazku z prvního startu. Když po něm změníš `METABASE_DB_PASSWORD`, Metabase se nepřipojí (v logu `password authentication failed`).
+  Smaž jen svazek Metabase: `docker compose down` a pak `docker volume rm siem_metabase_db_data`. Nepoužívej `down -v`, ten smaže i data MongoDB.
+- Metabase nejde otevřít: zkontroluj `docker compose ps` a `docker compose logs metabase`. Úspěšný start končí hláškou `Metabase Initialization COMPLETE`.
+- Změny v `.env` se projeví až po `docker compose up -d`.
 - Testy collectoru bez Dockeru: `cd collector && pip install -r requirements-dev.txt && pytest`
-- Chyba `bad interpreter` / `\r` ve skriptech = Windows konce řádků; repozitář to řeší přes `.gitattributes` (`eol=lf`).
+- Chyba `bad interpreter` / `\r` ve skriptech = Windows konce řádků. Repozitář to řeší přes `.gitattributes` (`eol=lf`).
 - Portainer má přístup k `docker.sock` (= efektivně root na hostiteli), proto je výchozí bind jen na `127.0.0.1`.
-- Verze obrazů (`mongo:8.0`, `portainer-ce:lts`) před ostrým provozem připni na konkrétní otestovaný tag.
+- Verze obrazů (`mongo:8.0`, `portainer-ce:lts`, Metabase, mongo-express) před ostrým provozem připni na konkrétní otestovaný tag.

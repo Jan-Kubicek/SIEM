@@ -6,7 +6,7 @@ Umisti tento soubor do korene projektu (vedle docker-compose.yml, slozky rules/)
 jinak se rules.yaml nenajde.
 
 INSTALACE: pip install pymongo PyYAML
-NASTAVENI: uprav MONGO_PASSWORD nize (hodnota MONGO_APP_PASSWORD z .env).
+NASTAVENI: uprav MONGO_PASSWORD nize (načítá se z proměnné prostředí MONGO_APP_PASSWORD (např. ze .env)).
 
 POUZITI:
     python alerts_cli.py list                     # otevrene alerty, nejnovejsi prvni
@@ -22,6 +22,7 @@ Okamzite prehodnoceni pravidel misto cekani na dalsi pravidelny beh:
 """
 
 import argparse
+import os
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,7 +31,7 @@ import yaml
 from pymongo import MongoClient
 
 # ───────────────────────── NASTAVENI ─────────────────────────
-MONGO_PASSWORD = "REPLACED_DB_PASSWORD"   # hodnota MONGO_APP_PASSWORD z .env
+MONGO_PASSWORD = os.getenv("MONGO_APP_PASSWORD", "")   # načítá se z proměnné prostředí MONGO_APP_PASSWORD (např. ze .env)
 MONGO_HOST = "localhost"
 # ───────────────────────────────────────────────────────────────
 

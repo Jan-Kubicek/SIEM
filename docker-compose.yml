@@ -69,7 +69,7 @@ services:
     environment:
       MONGO_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DB:-mongo_siemdb}?authSource=${MONGO_DB:-mongo_siemdb}
       MONGO_DB: ${MONGO_DB:-mongo_siemdb}
-      ROUTER_URL: ${ROUTER_URL:-http://192.0.2.1}
+      ROUTER_URL: ${ROUTER_URL:-}
       ROUTER_USER: ${ROUTER_USER:-admin}
       # Prázdné heslo = poller jen čeká a loguje chybu, stack kvůli tomu nespadne (viz router-collector/app/poller.py)
       ROUTER_PASSWORD: ${ROUTER_PASSWORD:-}

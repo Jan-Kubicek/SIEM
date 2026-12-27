@@ -12,6 +12,7 @@ SPUSTENI (PowerShell JAKO SPRAVCE - ARP sken potrebuje raw sockets):
 """
 
 import socket
+import os
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -19,8 +20,8 @@ from scapy.all import ARP, Ether, srp
 from pymongo import MongoClient
 
 # ───────────────────────── NASTAVENI ─────────────────────────
-SUBNET = "192.0.2.0/24"      # tvoje sit, zjistis pres ipconfig (IPv4 Address + Subnet Mask)
-MONGO_PASSWORD = "REPLACED_DB_PASSWORD"  # hodnota MONGO_APP_PASSWORD z .env (Select-String -Path .env -Pattern MONGO_APP_PASSWORD)
+SUBNET = os.getenv("SCAN_SUBNET", "192.0.2.0/24")      # tvoje sit, zjistis pres ipconfig (IPv4 Address + Subnet Mask)
+MONGO_PASSWORD = os.getenv("MONGO_APP_PASSWORD", "")  # načítá se z proměnné prostředí MONGO_APP_PASSWORD (např. ze .env)
 MONGO_HOST = "127.0.0.1"       # pokud mas v .env MONGO_BIND_IP jinou nez 127.0.0.1, dej ji sem
 # ───────────────────────────────────────────────────────────────
 

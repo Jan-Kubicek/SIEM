@@ -17,6 +17,7 @@ Ukonceni: Ctrl+C
 """
 
 import json
+import os
 import time
 from datetime import datetime, timezone
 
@@ -27,7 +28,7 @@ from pymongo.errors import PyMongoError
 # ───────────────────────── NASTAVENI ─────────────────────────
 SERIAL_PORT = "COM6"           # zjistis ve Spravci zarizeni -> Porty (COM a LPT)
 BAUD_RATE = 115200             # musi sedet s Serial.begin() ve sketchi
-MONGO_PASSWORD = "REPLACED_DB_PASSWORD"  # hodnota MONGO_APP_PASSWORD z .env
+MONGO_PASSWORD = os.getenv("MONGO_APP_PASSWORD", "")  # načítá se z proměnné prostředí MONGO_APP_PASSWORD (např. ze .env)
 MONGO_HOST = "localhost"
 # ───────────────────────────────────────────────────────────────
 

@@ -7,7 +7,7 @@ if [ -e .env ]; then
   exit 1
 fi
 while IFS= read -r line; do
-  if [[ "$line" == *=CHANGE_ME ]]; then
+  if [[ "$line" =~ ^(MONGO_(ROOT|APP|READER)_PASSWORD|SENSOR_TOKEN|API_READ_TOKEN)=$ ]]; then
     echo "${line%%=*}=$(openssl rand -hex 24)"
   else
     echo "$line"

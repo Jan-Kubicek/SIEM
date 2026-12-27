@@ -1,11 +1,54 @@
+# Lokální tajemství a konfigurace
 .env
+.env.*
+!.env.example
+secrets.h
+
+# Zálohy a data
 backups/*
 !backups/.gitkeep
+backups-metabase/
+*.sql
+*.dump
+*.archive.gz
+state/
+
+# Klíče a certifikáty
+*.pem
+*.key
+*.p12
+*.pfx
+*.ovpn
+id_rsa*
+
+# Dokumenty, výstupy skenů, screenshoty
+*.docx
+*.pdf
+*.ipynb
+*.har
+*.png
+!siem-architecture.png
+*.jpg
+*.jpeg
+scan.json
+company.yaml
+scope.yaml
+output/
+reports/
+screenshots/
+
+# Python
 __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
-*.pem
-*.key
+
+# Logy a dočasné soubory
+*.log
+logs/
+tmp/
+temp/
+
+# Editory
 .idea/
 .vscode/

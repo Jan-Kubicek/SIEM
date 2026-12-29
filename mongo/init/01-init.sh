@@ -7,5 +7,5 @@ mongo --quiet \
   --username "$MONGO_INITDB_ROOT_USERNAME" \
   --password "$MONGO_INITDB_ROOT_PASSWORD" \
   --authenticationDatabase admin \
-  --file /docker-entrypoint-initdb.d/lib/init.js
+  /docker-entrypoint-initdb.d/lib/init.js
 echo "[init] Hotovo"

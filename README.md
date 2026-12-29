@@ -217,6 +217,7 @@ siem/
 - **PostgreSQL Metabase** si heslo pamatuje ve svém svazku z prvního startu. Když po něm změníš `METABASE_DB_PASSWORD`, Metabase se nepřipojí (v logu `password authentication failed`).
   Smaž jen svazek Metabase: `docker compose down` a pak `docker volume rm siem_metabase_db_data`. Nepoužívej `down -v`, ten smaže i data MongoDB.
 - Metabase nejde otevřít: zkontroluj `docker compose ps` a `docker compose logs metabase`. Úspěšný start končí hláškou `Metabase Initialization COMPLETE`.
+- Pokud první start MongoDB 4.4 skončil chybou `unrecognised option '--file'`, aktualizuj repozitář a spusť inicializaci existujícího svazku ručně: `sudo docker compose exec mongo bash /docker-entrypoint-initdb.d/01-init.sh`. Skript bezpečně doplní kolekce, indexy a aplikační účty; potom spusť `sudo docker compose up -d --build`.
 - Změny v `.env` se projeví až po `docker compose up -d`.
 - Testy collectoru bez Dockeru: `cd collector && pip install -r requirements-dev.txt && pytest`
 - Chyba `bad interpreter` / `\r` ve skriptech = Windows konce řádků. Repozitář to řeší přes `.gitattributes` (`eol=lf`).

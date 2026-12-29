@@ -108,6 +108,29 @@ services:
       collector:
         condition: service_healthy
 
+  # ───────────────────────── LAN ARP scanner ─────────────────────────
+  # Volitelný profil. Skenuje pouze nastavenou podsíť a posílá nálezy přes Collector API.
+  lan-scanner:
+    profiles: ["scan"]
+    build: ./lan-scanner
+    container_name: siem_lan_scanner
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      COLLECTOR_URL: ${LAN_COLLECTOR_URL:-http://127.0.0.1:${API_PORT:-8000}}
+      SENSOR_TOKEN: ${SENSOR_TOKEN:?Chybí SENSOR_TOKEN v .env}
+      SENSOR_ID: ${LAN_SCANNER_SENSOR_ID:-lan-arp-scanner}
+      SCAN_SUBNET: ${LAN_SCAN_SUBNET:-192.168.0.0/24}
+      SCAN_INTERVAL_SECONDS: ${LAN_SCAN_INTERVAL_SECONDS:-300}
+    depends_on:
+      collector:
+        condition: service_healthy
+
   # ───────────────────────── Detector (vyhodnocování pravidel, alerting) ─────────────────────────
   detector:
     build: ./detector

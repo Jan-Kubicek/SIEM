@@ -13,8 +13,9 @@ při každém běhu.
 - **threshold** – alert, když `field` překročí `value` (`operator`: `>=` `>` `<=` `<` `==`).
   Příklad: BLE zařízení se silným signálem (fyzicky blízko).
 - **rate** – alert, když počet dokumentů za posledních `window_minutes` (volitelně
-  po skupinách `group_by`) dosáhne `threshold`. Příklad: opakované (od)pojování
-  stejného zařízení (flapping).
+  po skupinách `group_by`) dosáhne `threshold`. Příklad: opakované připojení zařízení.
+- **distinct_rate** – alert, když jedna skupina během `window_minutes` dosáhne
+  počtu unikátních hodnot `distinct_field`. Příklad: jedna IP osloví mnoho cílových portů.
 
 Společné klíče: `id`, `description`, `severity` (`low`/`medium`/`high`), `enabled`,
 `collection`, `match` (filtr), `time_field` (výchozí `timestamp`; u kolekce `devices`

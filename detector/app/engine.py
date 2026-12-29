@@ -133,6 +133,51 @@ def check_rate(db, rule: dict, now: datetime) -> int:
     return new_hits
 
 
+@rule_type("distinct_rate")
+def check_distinct_rate(db, rule: dict, now: datetime) -> int:
+    """Alert when one group contacts many distinct values in a time window."""
+    time_field = rule.get("time_field", "timestamp")
+    window_start = now - timedelta(minutes=rule["window_minutes"])
+    group_by = rule["group_by"]
+    distinct_field = rule["distinct_field"]
+    query = dict(rule.get("match") or {})
+    query[time_field] = {"$gte": window_start}
+
+    groups = list(
+        db[rule["collection"]].aggregate(
+            [
+                {"$match": query},
+                {
+                    "$group": {
+                        "_id": f"${group_by}",
+                        "values": {"$addToSet": f"${distinct_field}"},
+                    }
+                },
+                {"$project": {"count": {"$size": "$values"}}},
+            ]
+        )
+    )
+
+    bucket = now.strftime("%Y%m%d%H")
+    new_hits = 0
+    for group in groups:
+        if group["count"] < rule["threshold"]:
+            continue
+        key = f"{rule['id']}:{group['_id']}:{bucket}"
+        entity = {group_by: group["_id"]}
+        if upsert_alert(
+            db,
+            key,
+            rule,
+            now,
+            entity=entity,
+            evidence_count=group["count"],
+            distinct_field=distinct_field,
+        ):
+            new_hits += 1
+    return new_hits
+
+
 def run_all(db, rules: list[dict], now: datetime | None = None) -> dict[str, int]:
     now = now or datetime.now(timezone.utc)
     results = {}

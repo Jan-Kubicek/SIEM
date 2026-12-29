@@ -15,7 +15,8 @@ kontejnerizaci a návrh s ohledem na bezpečnost, ne vytvořit produkční SIEM 
 |---|---|
 | `mongo` (MongoDB 4.4) | Úložiště událostí. Vynucené přihlášení, init skript vytváří kolekce, indexy a uživatele; zvolená kvůli kompatibilitě se staršími CPU bez AVX |
 | `collector` (FastAPI) | Bulk příjem dat ze senzorů, autentizace tokeny, limity velikosti dávky i těla požadavku |
-| `router-collector` | Pravidelně čte připojená zařízení z podporovaného TP-Link routeru a zapisuje změny do `devices` a `events` |
+| `router-collector` | Volitelně čte připojená zařízení z podporovaného TP-Link routeru a zapisuje změny do `devices` a `events` |
+| `lan-scanner` | Volitelný pravidelný ARP sken vlastní IPv4 LAN; ukládá nálezy do `network_scans` a `devices` přes Collector API |
 | `wireshark-capture` | Volitelný profil s `tshark`; ukládá metadata, porty a omezený payload viditelných paketů do `events`, bez publikovaného portu |
 | `metabase` + `metabase_db` (PostgreSQL 16) | Dashboardy a analytika nad daty v MongoDB. Metabase si vlastní data drží v Postgresu |
 | `mongo-express` | Webový prohlížeč dat (read-only účet, basic auth) |
@@ -78,7 +79,7 @@ Použij VPN (WireGuard/Tailscale) nebo SSH tunel. Metabase a mongo-express nech 
 | `siem_root` | správce | jen správa a obnova záloh |
 | `siem_app` | readWrite na `mongo_siemdb` | collector, bulk-import |
 | `siem_reader` | read na `mongo_siemdb` | Compass, zálohy, Metabase, mongo-express |
-| `SENSOR_TOKEN` | jen zápis dat | router collector, Wireshark/tshark a případné senzory |
+| `SENSOR_TOKEN` | jen zápis dat | router collector, LAN scanner, Wireshark/tshark a případné senzory |
 | `API_READ_TOKEN` | jen čtení | dashboard / skripty |
 
 Další tajemství v `.env`:
@@ -132,6 +133,22 @@ Sběr je ve výchozím stavu vypnutý. Příkaz `start` jej zapne; `stop` jej vy
 Do MongoDB se ukládají čas, protokol, délka, MAC/IP adresy a číselné zdrojové/cílové porty. Payload se ukládá jako Base64, nejvýše prvních `WIRESHARK_MAX_PAYLOAD_BYTES` bajtů z každého paketu (výchozí limit 4096). Payload může obsahovat citlivý obsah spojení; omez přístup k SIEM databázi a nastav limit podle potřeby. Služba nemá publikované porty. `WIRESHARK_INTERFACE=any` sleduje provoz viditelný serveru; běžná síťová karta neuvidí všechen provoz ostatních zařízení v přepínané LAN. Pro úplný přehled LAN je potřeba export logů routeru nebo port mirroring na routeru/switchi.
 
 Sběr lze prohlížet v Metabase nad kolekcí `events`, například filtrem `event_type = packet_metadata` nebo `sensor_id = wireshark-server`.
+
+### Zařízení a sken vlastní LAN
+
+Pro naplnění `network_scans` a `devices` zapni pravidelný ARP skener:
+
+```bash
+bash scripts/lan-scan.sh start
+bash scripts/lan-scan.sh status
+bash scripts/lan-scan.sh logs
+```
+
+Výchozí cíl je `192.168.0.0/24`, interval 300 sekund. Uprav `LAN_SCAN_SUBNET` podle vlastní sítě; skener záměrně odmítne rozsah větší než 4096 IPv4 adres. Kontejner používá host networking a `NET_RAW`, aby mohl vysílat ARP dotazy. Nálezy odesílá přes Collector API; nevyžaduje přímý přístup skeneru do MongoDB. ARP uvidí jen zařízení ve stejné L2 síti, ne klienty oddělené VLAN nebo routerem.
+
+`devices` může současně plnit podporovaný TP-Link router collector. Ten nastav přes `ROUTER_URL`, `ROUTER_USER` a `ROUTER_PASSWORD` v `.env`.
+
+Detektor pravidelně vyhodnocuje `rules/rules.yaml`. První pozorované zdrojové IP, nová zařízení z ARP skeneru a nová zařízení z routeru vytvářejí záznamy v `alerts`. Pravidlo `packet_port_scan` upozorní na jednu IP, která během 15 minut osloví alespoň 20 různých cílových portů. `rule_state` je interní stav pro průběžná pravidla a vytváří ho detektor automaticky.
 
 ## Dashboardy v Metabase
 
@@ -206,6 +223,7 @@ siem/
 ├── scripts/                # gen-secrets, smoke-test, backup-now, restore, bulk-import, Wireshark capture
 ├── esp32-firmware/         # volitelný/legacy firmware senzoru
 ├── scanner/                # síťový scanner
+├── lan-scanner/            # volitelný Linux ARP scanner v Dockeru
 ├── wireshark-capture/      # volitelný tshark sběr metadat bez hostitelských portů
 ├── docs/                   # dokumentace, návrh a diagram architektury
 └── backups/                # zálohy (mimo git)

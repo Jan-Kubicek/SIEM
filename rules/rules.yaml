@@ -1,63 +1,61 @@
-# Detekcni pravidla pro SIEM. Pridej/uprav blok a restartuj detector:
-#   docker compose restart detector
-#
-# Spolecne klice kazdeho pravidla:
-#   id            - jedinecny kratky identifikator (pouziva se v alert_key)
-#   description   - lidsky popis, zobrazi se jako nazev alertu
-#   type          - new_value | threshold | rate  (viz detector/README.md)
-#   collection    - mongo kolekce, na ktere se pravidlo vyhodnocuje (events / devices)
-#   match         - filtr dokumentu (presna shoda poli), volitelne
-#   time_field    - pole s casem (vychozi "timestamp"; u `devices` pouzij "last_seen")
-#   severity      - low | medium | high
-#   enabled       - true/false (false = pravidlo se preskoci)
+# Pravidla pro aktuální zdroje: LAN ARP scanner, router collector a tshark.
+# Po změně se detector načte při dalším cyklu (výchozí interval 60 sekund).
 
 rules:
-  - id: new_wifi_ssid
-    description: "Nová Wi-Fi síť v dosahu, kterou ESP32 ještě neviděl (možný rogue AP)"
+  - id: first_packet_source
+    description: "Poprvé pozorovaná zdrojová IP adresa v zachyceném provozu"
     type: new_value
     collection: events
-    match: {event_type: wifi_observation}
-    field: ssid
-    severity: high
+    match:
+      event_type: packet_metadata
+    field: source_ip
+    severity: low
     enabled: true
 
-  - id: open_wifi_network
-    description: "V dosahu je otevřená (nezabezpečená) Wi-Fi síť"
+  - id: first_lan_device
+    description: "Nové zařízení nalezené ARP skenerem v domácí LAN"
     type: new_value
-    collection: events
-    match: {event_type: wifi_observation, auth: "OPEN"}
-    field: bssid
+    collection: devices
+    match:
+      connection: lan
+    field: device_key
+    time_field: last_seen
     severity: medium
     enabled: true
 
   - id: new_router_device
-    description: "Nová MAC adresa na routeru, kterou jsme ještě neviděli"
+    description: "Nové zařízení ohlášené routerem"
     type: new_value
     collection: events
-    match: {event_type: router_device_observation}
+    match:
+      event_type: router_new_device
     field: mac
     severity: medium
     enabled: true
 
   - id: router_client_flapping
-    description: "Zařízení na routeru se v krátkém čase vícekrát (znovu)připojilo (nestabilní / podezřelé)"
+    description: "Zařízení se během 15 minut opakovaně připojilo k routeru"
     type: rate
     collection: events
-    match: {event_type: router_device_observation}
+    match:
+      event_type: router_device_connected
     group_by: mac
     window_minutes: 15
     threshold: 5
     severity: medium
     enabled: true
 
-  - id: strong_ble_signal
-    description: "BLE zařízení s velmi silným signálem - pravděpodobně fyzicky blízko"
-    type: threshold
-    collection: devices
-    match: {connection: "ble"}
-    field: rssi
-    operator: ">="
-    value: -50
-    time_field: last_seen
-    severity: low
+  - id: packet_port_scan
+    description: "Zdrojová IP oslovila během 15 minut mnoho různých cílových portů"
+    type: distinct_rate
+    collection: events
+    match:
+      event_type: packet_metadata
+      source_ip: {"$exists": true, "$ne": null}
+      destination_port: {"$exists": true, "$ne": null}
+    group_by: source_ip
+    distinct_field: destination_port
+    window_minutes: 15
+    threshold: 20
+    severity: high
     enabled: true

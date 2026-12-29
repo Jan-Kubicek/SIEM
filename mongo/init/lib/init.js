@@ -5,7 +5,7 @@ const siem = db.getSiblingDB(dbName);
 
 // 1) kolekce
 const existing = siem.getCollectionNames();
-["events", "network_scans", "devices", "alerts"].forEach((name) => {
+["events", "network_scans", "devices", "alerts", "rule_state"].forEach((name) => {
   if (!existing.includes(name)) siem.createCollection(name);
 });
 

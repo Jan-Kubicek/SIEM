@@ -12,6 +12,26 @@ rules:
     severity: low
     enabled: true
 
+  - id: first_packet_destination
+    description: "Poprvé pozorovaná cílová IP adresa v zachyceném provozu"
+    type: new_value
+    collection: events
+    match:
+      event_type: packet_metadata
+    field: destination_ip
+    severity: low
+    enabled: true
+
+  - id: new_destination_port
+    description: "Poprvé pozorovaný cílový port v zachyceném provozu"
+    type: new_value
+    collection: events
+    match:
+      event_type: packet_metadata
+    field: destination_port
+    severity: low
+    enabled: true
+
   - id: first_lan_device
     description: "Nové zařízení nalezené ARP skenerem v domácí LAN"
     type: new_value
@@ -58,4 +78,19 @@ rules:
     window_minutes: 15
     threshold: 20
     severity: high
+    enabled: true
+
+  - id: packet_host_scan
+    description: "Zdrojová IP oslovila během 15 minut mnoho různých cílových IP"
+    type: distinct_rate
+    collection: events
+    match:
+      event_type: packet_metadata
+      source_ip: {"$exists": true, "$ne": null}
+      destination_ip: {"$exists": true, "$ne": null}
+    group_by: source_ip
+    distinct_field: destination_ip
+    window_minutes: 15
+    threshold: 25
+    severity: medium
     enabled: true

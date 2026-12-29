@@ -148,7 +148,7 @@ Výchozí cíl je `192.168.0.0/24`, interval 300 sekund. Uprav `LAN_SCAN_SUBNET`
 
 `devices` může současně plnit podporovaný TP-Link router collector. Ten nastav přes `ROUTER_URL`, `ROUTER_USER` a `ROUTER_PASSWORD` v `.env`.
 
-Detektor pravidelně vyhodnocuje `rules/rules.yaml`. První pozorované zdrojové IP, nová zařízení z ARP skeneru a nová zařízení z routeru vytvářejí záznamy v `alerts`. Pravidlo `packet_port_scan` upozorní na jednu IP, která během 15 minut osloví alespoň 20 různých cílových portů. `rule_state` je interní stav pro průběžná pravidla a vytváří ho detektor automaticky.
+Detektor pravidelně vyhodnocuje `rules/rules.yaml`. První pozorované zdrojové/cílové IP a porty, nová zařízení z ARP skeneru a nová zařízení z routeru vytvářejí záznamy v `alerts`. Pravidlo `packet_port_scan` upozorní na jednu IP, která během 15 minut osloví alespoň 20 různých cílových portů; `packet_host_scan` hledá alespoň 25 různých cílových IP. Jde o výchozí heuristiky, které mohou upozornit i na běžný provoz a mají se doladit podle prostředí. `rule_state` je interní stav pro průběžná pravidla a vytváří ho detektor automaticky.
 
 ## Dashboardy v Metabase
 

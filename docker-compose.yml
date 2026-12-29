@@ -1,4 +1,4 @@
-# SIEM – Docker Compose (MongoDB + collector API + router-collector + detector/alerting + zálohy + Portainer + Metabase + mongo-express)
+# SIEM – Docker Compose (MongoDB + collector API + router/tshark collectors + detector + zálohy + Portainer + Metabase)
 # Spuštění: docker compose up -d --build
 name: siem
 
@@ -77,6 +77,34 @@ services:
       POLL_INTERVAL_SECONDS: ${ROUTER_POLL_INTERVAL_SECONDS:-60}
     depends_on:
       mongo:
+        condition: service_healthy
+
+  # ───────────────────────── Wireshark/tshark – metadata síťových paketů ─────────────────────────
+  # Volitelný profil. Snímá metadata a omezený payload paketů viditelných hostiteli.
+  # Nemá publikované porty, takže nekoliduje s ostatními aplikacemi.
+  wireshark-capture:
+    profiles: ["capture"]
+    build: ./wireshark-capture
+    container_name: siem_wireshark_capture
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    environment:
+      HOME: /tmp
+      COLLECTOR_URL: ${WIRESHARK_COLLECTOR_URL:-http://127.0.0.1:${API_PORT:-8000}}
+      SENSOR_TOKEN: ${SENSOR_TOKEN:?Chybí SENSOR_TOKEN v .env}
+      SENSOR_ID: ${WIRESHARK_SENSOR_ID:-wireshark-server}
+      CAPTURE_INTERFACE: ${WIRESHARK_INTERFACE:-any}
+      CAPTURE_DURATION_SECONDS: ${WIRESHARK_CAPTURE_DURATION_SECONDS:-30}
+      CAPTURE_INTERVAL_SECONDS: ${WIRESHARK_CAPTURE_INTERVAL_SECONDS:-300}
+      CAPTURE_MAX_PACKETS: ${WIRESHARK_MAX_PACKETS_PER_WINDOW:-1000}
+      CAPTURE_MAX_PAYLOAD_BYTES: ${WIRESHARK_MAX_PAYLOAD_BYTES:-4096}
+    depends_on:
+      collector:
         condition: service_healthy
 
   # ───────────────────────── Detector (vyhodnocování pravidel, alerting) ─────────────────────────

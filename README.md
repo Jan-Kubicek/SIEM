@@ -1,7 +1,7 @@
 # SIEM
 
 Domácí, plně kontejnerizovaný systém pro sběr, uložení a vizualizaci bezpečnostních událostí.
-**Zdroje dat** (ESP32 senzor, síťový scanner, router) → **Collector API** (FastAPI) → **MongoDB** → **Metabase** dashboardy,
+**Zdroje dat** (router, síťový scanner, volitelně metadata z Wireshark/tshark) → **Collector API** (FastAPI) → **MongoDB** → **Metabase** dashboardy,
 vše s automatickými zálohami a oddělenými oprávněními.
 
 Architekturu jsem navrhl sám, implementaci jsem dělal s pomocí AI (vibe-coding). Cílem bylo prakticky si vyzkoušet
@@ -15,6 +15,8 @@ kontejnerizaci a návrh s ohledem na bezpečnost, ne vytvořit produkční SIEM 
 |---|---|
 | `mongo` (MongoDB 8) | Úložiště událostí. Vynucené přihlášení, init skript vytváří kolekce, indexy a uživatele |
 | `collector` (FastAPI) | Bulk příjem dat ze senzorů, autentizace tokeny, limity velikosti dávky i těla požadavku |
+| `router-collector` | Pravidelně čte připojená zařízení z podporovaného TP-Link routeru a zapisuje změny do `devices` a `events` |
+| `wireshark-capture` | Volitelný profil s `tshark`; ukládá metadata, porty a omezený payload viditelných paketů do `events`, bez publikovaného portu |
 | `metabase` + `metabase_db` (PostgreSQL 16) | Dashboardy a analytika nad daty v MongoDB. Metabase si vlastní data drží v Postgresu |
 | `mongo-express` | Webový prohlížeč dat (read-only účet, basic auth) |
 | `backup` | `mongodump` v intervalu s rotací starých záloh |
@@ -47,6 +49,7 @@ První start Metabase trvá 1 až 3 minuty. Admin účet v ní vytvoř hned po s
 | Portainer (HTTPS) | 9443 | jen tento PC (`127.0.0.1`) | `PORTAINER_BIND_IP` | účet vytvořený při prvním přihlášení |
 
 PostgreSQL Metabase se na hostitele nepublikuje, je dostupný jen uvnitř Docker sítě.
+Wireshark/tshark služba také nepublikuje žádný port, takže nekoliduje s AI asistentem na `5173` ani Jellyfinem na `8096`.
 
 - Swagger UI collectoru: `http://localhost:8000/docs`
 - Metabase: `http://localhost:3000`
@@ -73,7 +76,7 @@ Použij VPN (WireGuard/Tailscale) nebo SSH tunel. Metabase a mongo-express nech 
 | `siem_root` | správce | jen správa a obnova záloh |
 | `siem_app` | readWrite na `mongo_siemdb` | collector, bulk-import |
 | `siem_reader` | read na `mongo_siemdb` | Compass, zálohy, Metabase, mongo-express |
-| `SENSOR_TOKEN` | jen zápis dat | ESP32 |
+| `SENSOR_TOKEN` | jen zápis dat | router collector, Wireshark/tshark a případné senzory |
 | `API_READ_TOKEN` | jen čtení | dashboard / skripty |
 
 Další tajemství v `.env`:
@@ -90,9 +93,9 @@ Další tajemství v `.env`:
 ```bash
 curl -X POST http://localhost:8000/api/v1/events/batch \
   -H "Authorization: Bearer $SENSOR_TOKEN" -H "Content-Type: application/json" \
-  -d '{"sensor_id":"esp32-livingroom","batch_id":"batch-000042","events":[
-        {"event_id":"esp32-livingroom-000123","timestamp":"2026-10-16T08:40:00Z",
-         "event_type":"wifi_observation","bssid":"AA:BB:CC:DD:EE:FF","channel":6,"rssi":-61}]}'
+  -d '{"sensor_id":"router-site","batch_id":"batch-000042","events":[
+        {"event_id":"router-site-000123","timestamp":"2026-10-16T08:40:00Z",
+         "event_type":"router_clients_snapshot","clients_total":8,"wifi_clients_total":6,"wired_total":2}]}'
 ```
 
 - Až `MAX_BATCH_EVENTS` (1000) událostí na dávku, tělo max. `MAX_BODY_BYTES` (5 MB).
@@ -100,6 +103,33 @@ curl -X POST http://localhost:8000/api/v1/events/batch \
 - Velké jednorázové importy ze souborů: `./scripts/bulk-import.sh events data.ndjson`.
 
 Další endpointy: `POST /api/v1/scans`, `GET /api/v1/summary`, `GET /api/v1/events`, `GET /api/v1/alerts`, `GET /health`.
+
+## Sběr z routeru a Wireshark/tshark
+
+### Router
+
+Služba `router-collector` už pravidelně čte připojená zařízení z routeru TP-Link podporovaného knihovnou `tplinkrouterc6u`.
+Do `.env` nastav `ROUTER_URL`, `ROUTER_USER`, `ROUTER_PASSWORD` a `ROUTER_POLL_INTERVAL_SECONDS`; interval je v sekundách.
+Zapisuje změny připojení/odpojení i periodický souhrn do připravených kolekcí `devices` a `events`.
+U jiných značek/modelů routeru tato integrace nemusí fungovat.
+
+### Wireshark na serveru
+
+Na serveru bez grafického prostředí se používá `tshark`, příkazová část Wiresharku. Instalace je součástí image a proběhne přes Docker:
+
+```bash
+bash scripts/install-wireshark.sh
+bash scripts/wireshark-capture.sh start
+bash scripts/wireshark-capture.sh status
+bash scripts/wireshark-capture.sh logs
+bash scripts/wireshark-capture.sh stop
+```
+
+Sběr je ve výchozím stavu vypnutý. Příkaz `start` jej zapne; `stop` jej vypne. Rozvrh nastav v `.env` přes `WIRESHARK_CAPTURE_DURATION_SECONDS` (délka jednoho okna), `WIRESHARK_CAPTURE_INTERVAL_SECONDS` (čas mezi začátky oken), `WIRESHARK_INTERFACE` a `WIRESHARK_MAX_PACKETS_PER_WINDOW`. Výchozí režim snímá nejvýše 1000 paketů po dobu 30 sekund každých 5 minut. Po změně hodnot službu restartuj příkazem `bash scripts/wireshark-capture.sh restart`.
+
+Do MongoDB se ukládají čas, protokol, délka, MAC/IP adresy a číselné zdrojové/cílové porty. Payload se ukládá jako Base64, nejvýše prvních `WIRESHARK_MAX_PAYLOAD_BYTES` bajtů z každého paketu (výchozí limit 4096). Payload může obsahovat citlivý obsah spojení; omez přístup k SIEM databázi a nastav limit podle potřeby. Služba nemá publikované porty. `WIRESHARK_INTERFACE=any` sleduje provoz viditelný serveru; běžná síťová karta neuvidí všechen provoz ostatních zařízení v přepínané LAN. Pro úplný přehled LAN je potřeba export logů routeru nebo port mirroring na routeru/switchi.
+
+Sběr lze prohlížet v Metabase nad kolekcí `events`, například filtrem `event_type = packet_metadata` nebo `sensor_id = wireshark-server`.
 
 ## Dashboardy v Metabase
 
@@ -171,9 +201,10 @@ siem/
 ├── mongo/init/             # inicializace DB: kolekce, indexy, uživatelé (jen při prvním startu)
 ├── collector/              # FastAPI: app/ (routes, schemas, auth, db) + tests/
 ├── backup/                 # kontejner s mongodump + rotací
-├── scripts/                # gen-secrets, smoke-test, backup-now, restore, bulk-import
-├── esp32-firmware/         # (připraveno) firmware senzoru
-├── scanner/                # (připraveno) Nmap skener sítě
+├── scripts/                # gen-secrets, smoke-test, backup-now, restore, bulk-import, Wireshark capture
+├── esp32-firmware/         # volitelný/legacy firmware senzoru
+├── scanner/                # síťový scanner
+├── wireshark-capture/      # volitelný tshark sběr metadat bez hostitelských portů
 ├── docs/                   # dokumentace, návrh a diagram architektury
 └── backups/                # zálohy (mimo git)
 ```

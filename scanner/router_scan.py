@@ -14,6 +14,7 @@ Opakovani: naplanuj pres Windows Task Scheduler (spoustet kazdych pár minut),
 viz scanner/README.md v projektu pro presny priklad prikazu.
 """
 
+import os
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -23,7 +24,7 @@ from tplinkrouterc6u import TplinkRouterProvider
 
 # ───────────────────────── NASTAVENI ─────────────────────────
 ROUTER_URL = os.getenv("ROUTER_URL", "")    # adresa routeru, "Vychozi brana" v ipconfig
-ROUTER_USER = "admin"
+ROUTER_USER = os.getenv("ROUTER_USER", "admin")
 ROUTER_PASSWORD = os.getenv("ROUTER_PASSWORD", "")      # načítá se z proměnné prostředí ROUTER_PASSWORD (např. ze .env)
 MONGO_PASSWORD = os.getenv("MONGO_APP_PASSWORD", "")       # načítá se z proměnné prostředí MONGO_APP_PASSWORD (např. ze .env)
 MONGO_HOST = "127.0.0.1"             # pokud mas v .env jinou MONGO_BIND_IP, dej ji sem

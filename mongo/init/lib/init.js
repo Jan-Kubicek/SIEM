@@ -1,6 +1,6 @@
-// Hodnoty se čtou z proměnných prostředí (process.env funguje v mongo shellu),
-// takže hesla se nikdy nevkládají do řetězců ani do repozitáře.
-const dbName = process.env.MONGO_DB;
+// mongo 4.4 shell does not expose process.env. Values are passed via --eval
+// by 01-init.sh after validating their character set; secrets stay out of git.
+const dbName = MONGO_DB;
 const siem = db.getSiblingDB(dbName);
 
 // 1) kolekce
@@ -29,7 +29,7 @@ function ensureUser(user, pwd, roles) {
   print(`[init] vytvořen uživatel ${user}`);
 }
 
-ensureUser(process.env.MONGO_APP_USER, process.env.MONGO_APP_PASSWORD,
+ensureUser(MONGO_APP_USER, MONGO_APP_PASSWORD,
   [{ role: "readWrite", db: dbName }]);
-ensureUser(process.env.MONGO_READER_USER, process.env.MONGO_READER_PASSWORD,
+ensureUser(MONGO_READER_USER, MONGO_READER_PASSWORD,
   [{ role: "read", db: dbName }]);

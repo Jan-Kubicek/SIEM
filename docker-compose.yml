@@ -5,7 +5,8 @@ name: siem
 services:
   # ───────────────────────── MongoDB ─────────────────────────
   mongo:
-    image: mongo:8.0
+    # MongoDB 5+ requires AVX; 4.4 is used for older home servers without AVX.
+    image: mongo:4.4.29
     container_name: mongo_siemdb
     restart: unless-stopped
     # --auth = vždy vyžadovat přihlášení; --bind_ip_all je uvnitř kontejneru,
@@ -32,7 +33,7 @@ services:
       test:
         - CMD-SHELL
         - >-
-          mongosh --quiet
+          mongo --quiet
           -u "$$MONGO_READER_USER"
           -p "$$MONGO_READER_PASSWORD"
           --authenticationDatabase "$$MONGO_DB"

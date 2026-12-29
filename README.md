@@ -13,7 +13,7 @@ kontejnerizaci a návrh s ohledem na bezpečnost, ne vytvořit produkční SIEM 
 
 | Služba | Úloha |
 |---|---|
-| `mongo` (MongoDB 8) | Úložiště událostí. Vynucené přihlášení, init skript vytváří kolekce, indexy a uživatele |
+| `mongo` (MongoDB 4.4) | Úložiště událostí. Vynucené přihlášení, init skript vytváří kolekce, indexy a uživatele; zvolená kvůli kompatibilitě se staršími CPU bez AVX |
 | `collector` (FastAPI) | Bulk příjem dat ze senzorů, autentizace tokeny, limity velikosti dávky i těla požadavku |
 | `router-collector` | Pravidelně čte připojená zařízení z podporovaného TP-Link routeru a zapisuje změny do `devices` a `events` |
 | `wireshark-capture` | Volitelný profil s `tshark`; ukládá metadata, porty a omezený payload viditelných paketů do `events`, bez publikovaného portu |
@@ -22,6 +22,8 @@ kontejnerizaci a návrh s ohledem na bezpečnost, ne vytvořit produkční SIEM 
 | `backup` | `mongodump` v intervalu s rotací starých záloh |
 | `metabase_db_backup` | Pravidelný `pg_dump` databáze Metabase (dashboardy, uživatelé, nastavení) |
 | `portainer` | Vizualizace a správa Dockeru |
+
+MongoDB 4.4 je po konci podpory. Použij ji jen na důvěryhodném domácím serveru, nevystavuj databázi do internetu a plánuj migraci na AVX kompatibilní hardware.
 
 ## Rychlý start
 
@@ -219,4 +221,4 @@ siem/
 - Testy collectoru bez Dockeru: `cd collector && pip install -r requirements-dev.txt && pytest`
 - Chyba `bad interpreter` / `\r` ve skriptech = Windows konce řádků. Repozitář to řeší přes `.gitattributes` (`eol=lf`).
 - Portainer má přístup k `docker.sock` (= efektivně root na hostiteli), proto je výchozí bind jen na `127.0.0.1`.
-- Verze obrazů (`mongo:8.0`, `portainer-ce:lts`, Metabase, mongo-express) před ostrým provozem připni na konkrétní otestovaný tag.
+- Verze obrazů (`mongo:4.4.29`, `portainer-ce:lts`, Metabase, mongo-express) před ostrým provozem připni na konkrétní otestovaný tag.

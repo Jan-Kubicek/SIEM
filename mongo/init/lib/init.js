@@ -1,4 +1,4 @@
-// Hodnoty se čtou z proměnných prostředí (process.env funguje v mongosh),
+// Hodnoty se čtou z proměnných prostředí (process.env funguje v mongo shellu),
 // takže hesla se nikdy nevkládají do řetězců ani do repozitáře.
 const dbName = process.env.MONGO_DB;
 const siem = db.getSiblingDB(dbName);

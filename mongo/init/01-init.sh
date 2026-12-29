@@ -3,7 +3,7 @@
 # Samotná logika je v lib/init.js (podsložky entrypoint nespouští).
 set -e
 echo "[init] Inicializuji databázi ${MONGO_DB}"
-mongosh --quiet \
+mongo --quiet \
   --username "$MONGO_INITDB_ROOT_USERNAME" \
   --password "$MONGO_INITDB_ROOT_PASSWORD" \
   --authenticationDatabase admin \
